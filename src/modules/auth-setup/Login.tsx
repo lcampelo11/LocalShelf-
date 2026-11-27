@@ -6,7 +6,10 @@ import { pullRegistry, sbConfigured } from '../persistence-sync/remote'
 import { t } from './i18n'
 import { LangUf } from './Setup'
 
+let splashShown = false
 export function Login() {
+  const [ready, setReady] = useState(splashShown)
+  useEffect(() => { if (ready) return; const id = setTimeout(() => { splashShown = true; setReady(true) }, 1100); return () => clearTimeout(id) }, [ready])
   const s = useStore(); const [role, setRole] = useState<'user' | 'admin'>('user'); const [mode, setMode] = useState<'login' | 'request'>('login')
   const me = s.users.find(u => u.id === s.myUserId)
   const [tel, setTel] = useState(me?.tel || ''); const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false)
@@ -15,7 +18,8 @@ export function Login() {
   useEffect(() => { if (me?.status !== 'pendente') return; const id = setInterval(() => { pullRegistry().catch(() => {}) }, 5000); return () => clearInterval(id) }, [me?.status])
   const pendente = me && me.status === 'pendente'
   return <div className="min-h-full max-w-[480px] mx-auto px-4 pt-[max(24px,env(safe-area-inset-top))] pb-10">
-    <div className="flex justify-center mt-4 mb-5"><LocalShelfLogo size={150} stack /></div><LangUf />
+    <div className="flex justify-center mt-4 mb-5 transition-transform duration-700 ease-out motion-reduce:transition-none" style={{ transform: ready ? 'none' : 'translateY(calc(50vh - 200px)) scale(1.12)' }}><LocalShelfLogo size={150} stack /></div>
+    <div className={`transition-all duration-700 ease-out motion-reduce:transition-none ${ready ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6 pointer-events-none'}`}><LangUf />
     <div className="grid grid-cols-2 gap-2 mb-4">{([['user', t('user'), '👤'], ['admin', t('admin'), '🔐']] as const).map(([v, l, ic]) => <button key={v} onClick={() => { setRole(v); setMsg(''); setPw('') }} className={`rounded-2xl py-3 font-bold border-2 ${role === v ? 'bg-crimson border-crimson text-white' : 'border-silver/40 text-silver-bright bg-surface'}`}>{ic} {l}</button>)}</div>
     {role === 'admin' ? <Card>
       <Field label={hasMaster() ? 'Senha Master' : 'Criar Senha Master (1º uso)'} hint={hasMaster() ? 'Nunca fica destravada entre sessões.' : 'Mín. 6 caracteres. Guarde bem: ela protege o Painel Admin.'}><input type="password" value={pw} onChange={e => setPw(e.target.value)} autoFocus /></Field>
@@ -42,5 +46,6 @@ export function Login() {
         <Btn disabled={busy || !f.nome || !f.tel || !s.uf} onClick={async () => { setBusy(true); try { await requestAccess(f); setMsg('') } catch (e) { setMsg((e as Error).message) } setBusy(false) }}>Solicitar acesso</Btn></>}
     </Card>}
     {import.meta.env.VITE_TESTE && <button onClick={() => enterTestMode()} className="w-full mt-3 py-3 rounded-xl border border-dashed border-warn text-warn font-bold text-sm">🧪 Modo Teste — entrar sem aprovação</button>}
+    </div>
   </div>
 }
