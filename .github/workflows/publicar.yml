@@ -1,0 +1,31 @@
+name: Publicar app (build -> main)
+# Fonte do código: branch "source". A branch "main" guarda só o app já montado,
+# que o GitHub Pages serve direto da raiz.
+on:
+  push:
+    branches: [source]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Enviar build para a main
+        run: |
+          touch dist/.nojekyll
+          cp README-PUBLICADO.md dist/README.md
+          cd dist
+          git init -q -b main
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Build automático a partir da branch source ($GITHUB_SHA)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" main
