@@ -1,0 +1,21 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+:root{--navy-deep:#071024;--surface:#0E172E;--surface-high:#161F34;--silver:#C8D2E3;--silver-bright:#E6ECF5;--silver-muted:#94A3B8;--ink:#E6ECF5;--line:rgba(200,210,227,.22)}
+:root.light{--navy-deep:#EEF2F8;--surface:#FFFFFF;--surface-high:#E3E9F3;--silver:#475569;--silver-bright:#0F172A;--silver-muted:#64748B;--ink:#0F172A;--line:rgba(71,85,105,.3)}
+html,body,#root{height:100%;margin:0;background:var(--navy-deep);color:var(--ink);font-family:'Instrument Sans',system-ui,sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+*{box-sizing:border-box}
+input,select,textarea{background:var(--surface-high);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;font-size:15px;font-family:inherit;min-height:44px}
+input:focus,select:focus,textarea:focus{outline:2px solid #DC2626;outline-offset:0}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#DC2626}
+button{font-family:inherit;cursor:pointer}
+.metal{border:1.5px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,linear-gradient(135deg,#E6ECF5,#4b5d84 55%,#DC2626) border-box}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--silver);color:var(--silver-bright);border-radius:999px;padding:2px 10px;font-size:12px;white-space:nowrap}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.float{animation:float 3s ease-in-out infinite}
+@keyframes pulseAlert{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}50%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
+.pulse-alert{animation:pulseAlert 1s infinite;border-color:#EF4444!important}
+@keyframes neon{0%,100%{box-shadow:0 0 6px 1px rgba(220,38,38,.55),0 0 16px 3px rgba(185,28,28,.35)}50%{box-shadow:0 0 14px 4px rgba(239,68,68,.9),0 0 34px 10px rgba(185,28,28,.55)}}
+.neon{animation:neon 1.8s ease-in-out infinite;border-color:#ef4444!important}
+.mono{font-family:'Source Code Pro',monospace}
+.sphere{-webkit-mask-image:radial-gradient(circle,#000 55%,transparent 72%);mask-image:radial-gradient(circle,#000 55%,transparent 72%)}
+@media print{body{background:#fff;color:#000}.no-print{display:none!important}.print-only{display:block!important}}
+.print-only{display:none}
