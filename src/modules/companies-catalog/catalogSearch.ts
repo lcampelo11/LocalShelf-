@@ -58,3 +58,14 @@ export async function logoProvisoria(nome: string): Promise<string | null> {
   }
   return null
 }
+
+// Baixa uma imagem a partir de um link (direto; se o site bloquear, via proxy de imagens com CORS) e devolve data URL.
+export async function logoDeUrl(url: string): Promise<string> {
+  const u = url.trim().replace(/^(?!https?:\/\/)/i, 'https://')
+  const tentar = async (href: string) => {
+    const r = await fetch(href); if (!r.ok) throw new Error('HTTP ' + r.status)
+    const b = await r.blob(); if (!b.type.startsWith('image/') || b.size < 200) throw new Error('não é imagem')
+    return await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(b) })
+  }
+  try { return await tentar(u) } catch { return await tentar('https://wsrv.nl/?w=600&output=png&url=' + encodeURIComponent(u)) }
+}

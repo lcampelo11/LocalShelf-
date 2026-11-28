@@ -3,7 +3,7 @@ import { useStore, update, go, back, replace, uid, useScreen } from '../persiste
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Title, Pill, LogoBox, ImagePick, Empty, Sheet, toast, PrioStar, Search, Confirm } from '../ui-components/ui'
 import { fmtCnpj, validCnpj, norm } from '../ui-components/format'
-import { buscarCatalogoWeb, consultarCnpj, logoProvisoria, type SearchReport } from './catalogSearch'
+import { buscarCatalogoWeb, consultarCnpj, logoProvisoria, logoDeUrl, type SearchReport } from './catalogSearch'
 import { parseGuia, cruzar, rowToSku, type GuiaRow, type Diverg } from './guia'
 import type { Company, Sku } from '../../types'
 
@@ -23,11 +23,12 @@ export function Companies() {
 export function CompanyForm() {
   const sc = useScreen(); const s = useStore(); const isNew = sc.arg === 'new'
   const [c, setC] = useState<Company>(() => isNew ? blank() : { ...(s.companies.find(x => x.id === sc.arg) || blank()), extras: [...((s.companies.find(x => x.id === sc.arg)?.extras) || ['', '', '', ''])] })
-  const [busy, setBusy] = useState(false); const [del, setDel] = useState(false)
+  const [busy, setBusy] = useState(false); const [del, setDel] = useState(false); const [lurl, setLurl] = useState('')
   const set = (k: keyof Company, v: unknown) => setC({ ...c, [k]: v })
   const exists = s.companies.some(x => x.id === c.id)
   return <Shell showBrands={false} title={isNew ? 'Nova empresa' : 'Editar empresa'}>
     <Card><ImagePick label="Logomarca HD" value={c.logo} onChange={v => set('logo', v || undefined)} />
+      <Field label="Ou cole o link da imagem da logomarca"><div className="flex gap-2"><input value={lurl} onChange={e => setLurl(e.target.value)} inputMode="url" placeholder="https://.../logo.png" /><Btn small kind="silver" disabled={busy || lurl.length < 8} onClick={async () => { setBusy(true); try { const lg = await logoDeUrl(lurl); setC(p => ({ ...p, logo: lg })); setLurl(''); toast('Logo carregada do link') } catch { toast('Não consegui baixar essa imagem. Use o link direto da imagem (termina em .png/.jpg/.svg) ou envie o arquivo.', 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
       <Field label="CNPJ" hint={c.cnpj && !validCnpj(c.cnpj) ? '⚠ CNPJ inválido (não bloqueia o salvamento)' : 'Validação automática BrasilAPI / CNPJ.ws'}><div className="flex gap-2"><input className="mono" value={c.cnpj} onChange={e => set('cnpj', fmtCnpj(e.target.value))} inputMode="numeric" />
         <Btn small kind="silver" disabled={busy || !validCnpj(c.cnpj)} onClick={async () => { setBusy(true); try { const r = await consultarCnpj(c.cnpj); setC(p => ({ ...p, razao: p.razao || r.razao, fantasia: p.fantasia || r.fantasia, endereco: p.endereco || r.endereco, segmento: p.segmento || r.segmento })); toast('Dados preenchidos'); if (!c.logo) { const lg = await logoProvisoria(r.fantasia || r.razao); if (lg) { setC(p => ({ ...p, logo: p.logo || lg })); toast('Logo provisória (ícone do site). Envie a oficial HD acima.') } else toast('Logo não encontrada online. Envie a logomarca HD acima.', 'warn') } } catch (e) { toast('Não consegui consultar: ' + (e as Error).message, 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
       <Field label="Razão social"><input value={c.razao} onChange={e => set('razao', e.target.value)} /></Field>
