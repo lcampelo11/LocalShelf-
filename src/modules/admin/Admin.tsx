@@ -20,6 +20,15 @@ function Drawer({ n, t, badge, children }: { n: number; t: string; badge?: React
   const [o, setO] = useState(false)
   return <Card className="mb-2"><button className="w-full flex items-center gap-2 text-left" onClick={() => setO(!o)}><span className="mono text-silver-muted">{n}</span><span className="flex-1 font-semibold">{t}</span>{badge}<span>{o ? '▾' : '▸'}</span></button>{o && <div className="mt-3 border-t border-silver/20 pt-3">{children}</div>}</Card>
 }
+function CfgCode() {
+  const s = useStore(); const [t, setT] = useState('')
+  const gerar = () => btoa(unescape(encodeURIComponent('LSCFG1:' + JSON.stringify({ apis: s.admin.apis, routing: s.admin.routing, fallback: s.admin.fallback, timeout: s.admin.timeout, webhooks: s.admin.webhooks, supabase: s.admin.supabase }))))
+  const aplicar = () => { try { const raw = decodeURIComponent(escape(atob(t.replace(/\s/g, '')))); if (!raw.startsWith('LSCFG1:')) throw new Error('x'); const c = JSON.parse(raw.slice(7)); update(x => { x.admin = { ...x.admin, ...c } }); setT(''); toast('Configuração restaurada') } catch { toast('Código inválido', 'err') } }
+  return <Card className="mb-2 !border-warn"><div className="font-semibold text-sm mb-1">🔑 Código de configuração</div>
+    <p className="text-xs text-silver-muted mb-2">Limpar os dados do navegador apaga chaves e Supabase deste aparelho. Copie o código e guarde numa nota privada; depois é só colar aqui para restaurar tudo de uma vez. Ele contém suas chaves: não compartilhe.</p>
+    <textarea rows={2} value={t} onChange={e => setT(e.target.value)} placeholder="Cole o código aqui para restaurar" />
+    <div className="flex gap-2 mt-2"><Btn small kind="silver" onClick={async () => { try { await navigator.clipboard.writeText(gerar()); toast('Código copiado. Guarde em local seguro.') } catch { setT(gerar()); toast('Copie o código do campo acima.', 'warn') } }}>Copiar código</Btn><Btn small disabled={!t.trim()} onClick={aplicar}>Restaurar</Btn></div></Card>
+}
 export function Admin() {
   const ok = useAdminFlag(); const s = useStore()
   useEffect(() => { if (getState().admin.supabase.bucket === 'localshelf-hd') update(x => { x.admin.supabase = { ...x.admin.supabase, bucket: 'auditorias-hd' } }) }, [])
@@ -28,6 +37,7 @@ export function Admin() {
   const pend = s.users.filter(u => u.status === 'pendente').length; const al = s.alerts.filter(a => !a.done).length
   return <Shell showBrands={false} title="Painel Admin">
     <div className="flex gap-2 mb-3"><Btn small kind="ghost" onClick={() => { setAdmin(false); s.session.userId ? replace('clients') : replace('login') }}>🔒 Travar painel</Btn><Btn small kind="ghost" onClick={back}>← Voltar</Btn><Btn small onClick={() => { if (s.session.userId) replace('clients'); else enterTestMode('Administrador') }}>Ir para o app →</Btn></div>
+    <CfgCode />
     <D1 /><D2 /><D3 /><D4 />
     <Drawer n={5} t="Gestão de Acessos, Licenças & Aparelhos" badge={<>{pend > 0 && <Pill tone="warn">{pend} pend.</Pill>}{al > 0 && <span className="pulse-alert pill !border-crit !text-crit">{al} alerta</span>}</>}><D5 /></Drawer>
     <D6 /><D7 /><D8 />
