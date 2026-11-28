@@ -5,6 +5,8 @@ import { Btn, Card, Field, Pill, Seg, toast, Empty, Sheet } from '../ui-componen
 import { enterTestMode, masterStatus, createMaster, verifyMaster, adminAction, checkAlertsAlarm } from '../auth-setup/auth'
 import { discoverModels, PROVIDERS } from '../guardiao-ai/ai'
 import { WEBHOOK_EVENTS, fireWebhook } from './webhooks'
+import { libList, libSave, libDelete, wikidataLogo, libFind, SEED_INDUSTRIAS, SEED_REDES, type LibItem } from '../companies-catalog/biblioteca'
+import { logoDeUrl } from '../companies-catalog/catalogSearch'
 import { gw, masterToken, masterGroup, setMasterGroup, pushRegistry, pullRegistry, sbConfigured } from '../persistence-sync/remote'
 import { idbClear, idbSize } from '../persistence-sync/idb'
 import { download, todayStr, fmtDate, fmtDT } from '../ui-components/format'
@@ -42,7 +44,7 @@ export function Admin() {
     <CfgCode />
     <D1 /><D2 /><D3 /><D4 />
     <Drawer n={5} t="Gestão de Acessos, Licenças & Aparelhos" badge={<>{pend > 0 && <Pill tone="warn">{pend} pend.</Pill>}{al > 0 && <span className="pulse-alert pill !border-crit !text-crit">{al} alerta</span>}</>}><D5 /></Drawer>
-    <D6 /><D7 /><D8 />
+    <D6 /><D7 /><DLib /><D8 />
   </Shell>
 }
 function D1() {
@@ -62,6 +64,31 @@ function D1() {
     <div className="grid grid-cols-1 gap-1">{([['ocr', 'Visual / OCR'], ['busca', 'Busca / Cadastro'], ['guardiao', 'Guardião']] as const).map(([k, l]) => <Field key={k} label={`Rota: ${l}`}><select value={a.routing[k]} onChange={e => update(x => { x.admin.routing = { ...x.admin.routing, [k]: e.target.value } })}><option value="">automático</option>{a.apis.filter(z => z.key).map(z => <option key={z.id} value={z.id}>{z.nome}</option>)}</select></Field>)}</div>
     <Field label="Falha de IA"><Seg value={a.fallback} onChange={v => update(x => { x.admin.fallback = v })} options={[{ v: 'cascade', l: 'Fallback em cascata' }, { v: 'manual', l: 'Só a rota escolhida' }]} /></Field>
     <Field label={`Timeout das buscas: ${a.timeout}s`}><input type="range" min={15} max={120} step={5} value={a.timeout} onChange={e => update(x => { x.admin.timeout = +e.target.value })} /></Field></Drawer>
+}
+function DLib() {
+  const [l, setL] = useState<LibItem[]>([]); const [msg, setMsg] = useState(''); const [run, setRun] = useState(false); const [nome, setNome] = useState(''); const [url, setUrl] = useState(''); const [tipo, setTipo] = useState<'industria' | 'rede'>('industria')
+  const load = () => libList(true).then(setL).catch(e => setMsg((e as Error).message))
+  useEffect(() => { load() }, [])
+  async function povoar() {
+    setRun(true); let ok = 0, sem: string[] = []
+    const jobs = [...SEED_INDUSTRIAS.map(n => [n, 'industria'] as const), ...SEED_REDES.map(n => [n, 'rede'] as const)]
+    for (let i = 0; i < jobs.length; i++) {
+      const [n, t] = jobs[i]; setMsg(`Buscando ${i + 1}/${jobs.length}: ${n}…`)
+      try {
+        if (await libFind(n)) continue
+        const w = await wikidataLogo(n); if (!w) { sem.push(n); continue }
+        const logo = await logoDeUrl(w.url); await libSave({ nome: n, tipo: t, site: w.site, logo, fonte: 'wikidata' }); ok++
+      } catch { sem.push(n) }
+    }
+    await load(); setRun(false); setMsg(`${ok} logos novas. Sem logo automática (suba manualmente): ${sem.join(', ') || 'nenhuma'}`)
+  }
+  return <Drawer n={9} t="Biblioteca de empresas & redes (logos)" badge={<Pill>{l.length}</Pill>}>
+    <p className="text-xs text-silver-muted mb-2">Banco central (só você edita). Ao cadastrar empresa ou loja, o app procura aqui primeiro e já traz a logo. Vale para todos os grupos.</p>
+    <Btn small kind="silver" disabled={run} onClick={povoar}>{run ? '…' : '⚡ Povoar automático (Wikidata)'}</Btn>
+    {msg && <p className="text-xs mt-2 text-silver-muted">{msg}</p>}
+    <Field label="Adicionar / corrigir manualmente" hint="Cole o link direto da imagem da logo (.png/.jpg/.svg)."><div className="grid gap-2"><input value={nome} onChange={e => setNome(e.target.value)} placeholder="Nome (ex.: PepsiCo)" /><input value={url} onChange={e => setUrl(e.target.value)} inputMode="url" placeholder="https://.../logo.png" /><Seg value={tipo} onChange={setTipo} options={[{ v: 'industria', l: 'Indústria' }, { v: 'rede', l: 'Rede varejo' }]} /><Btn small disabled={!nome.trim() || !url.trim() || run} onClick={async () => { try { setMsg('Salvando…'); const ex = await libFind(nome); await libSave({ id: ex?.id, nome, tipo, logo: await logoDeUrl(url), fonte: 'manual' }); setNome(''); setUrl(''); await load(); setMsg('Salvo.') } catch (e) { setMsg('Falhou: ' + (e as Error).message) } }}>Salvar na biblioteca</Btn></div></Field>
+    <div className="grid grid-cols-3 gap-2 mt-2">{l.map(x => <div key={x.id} className="border border-silver/20 rounded-xl p-2 text-center"><div className="h-14 flex items-center justify-center bg-white/90 rounded-lg mb-1">{x.logo_url ? <img src={x.logo_url} alt={x.nome} className="max-h-12 max-w-full object-contain" /> : <span className="text-xs text-navy-deep">sem logo</span>}</div><div className="text-[11px] truncate">{x.nome}</div><button className="text-[10px] text-crit" onClick={async () => { if (confirm('Remover ' + x.nome + '?')) { await libDelete(x.id); load() } }}>remover</button></div>)}</div>
+  </Drawer>
 }
 function D2() {
   const s = useStore(); const [j, setJ] = useState('')

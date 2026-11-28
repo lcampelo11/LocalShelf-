@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore, update, go, back, replace, uid, useScreen, opsOf } from '../persistence-sync/store'
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Title, Pill, LogoBox, ImagePick, Empty, Seg, Search, toast, Confirm } from '../ui-components/ui'
+import { libFind, libFindCnpj, libLogo } from '../companies-catalog/biblioteca'
 import { consultarCnpj, logoProvisoria, logoDeUrl, perfilPorCnae, descobrirLoja } from '../companies-catalog/catalogSearch'
 import { norm, fmtCnpj, waLink, daysUntil } from '../ui-components/format'
 import { t } from '../auth-setup/i18n'
@@ -54,7 +55,7 @@ export function ClientForm() {
       const r = await consultarCnpj(cnpj); const pf = perfilPorCnae(r.cnae, r.razao)
       setC(p => ({ ...p, cnpj, razao: p.razao || r.razao, nome: p.nome || r.fantasia, rede: p.rede || r.fantasia, endComercial: p.endComercial || r.endereco, perfil: pf || p.perfil }))
       toast('Dados preenchidos' + (pf ? ' · perfil ' + pf : ''))
-      if (!c.logo) { let lg: string | null = null; if (site) { try { lg = await logoOnline(site) } catch { /* tenta pelo nome */ } } if (!lg) lg = await logoProvisoria(r.fantasia || r.razao); if (lg) setC(p => ({ ...p, logo: p.logo || lg! })) }
+      if (!c.logo) { let lg: string | null = null; const li = (await libFindCnpj(cnpj)) || (await libFind(r.fantasia, r.razao, c.rede, c.nome)); if (li) lg = await libLogo(li); if (!lg) { if (site) { try { lg = await logoOnline(site) } catch { /* tenta pelo nome */ } } if (!lg) lg = await logoProvisoria(r.fantasia || r.razao); } if (lg) setC(p => ({ ...p, logo: p.logo || lg! })) }
     } catch (e) { toast('Não consegui: ' + (e as Error).message, 'warn') }
     setBusy(false)
   }
