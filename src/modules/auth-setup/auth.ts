@@ -1,12 +1,12 @@
 import { getState, update, uid, nowIso, setAdmin, go, replace, resetNav } from '../persistence-sync/store'
 import { hash, deviceName, todayStr } from '../ui-components/format'
-import { pushRegistry, pullRegistry } from '../persistence-sync/remote'
+import { pushRegistry, pullRegistry, gw, setMasterToken } from '../persistence-sync/remote'
 import { alarmEstridente } from '../ui-components/sound'
 import type { User } from '../../types'
 
-export const hasMaster = () => !!getState().admin.masterHash
-export async function createMaster(pw: string) { const h = await hash('master:' + pw); update(s => { s.admin.masterHash = h }); setAdmin(true) }
-export async function verifyMaster(pw: string) { const ok = (await hash('master:' + pw)) === getState().admin.masterHash; if (ok) setAdmin(true); return ok }
+export const masterStatus = async () => (await gw<{ hasMaster: boolean }>('status')).hasMaster
+export async function createMaster(pw: string) { const r = await gw<{ token: string }>('master_setup', { pw }); setMasterToken(r.token); setAdmin(true) }
+export async function verifyMaster(pw: string) { const r = await gw<{ token: string }>('master_login', { pw }); setMasterToken(r.token); setAdmin(true); return true }
 
 export async function requestAccess(f: { nome: string; tel: string; empresa: string; equipe: string }) {
   const s = getState()

@@ -41,6 +41,7 @@ export function useScreen(): Screen { useSyncExternalStore(subscribe, () => vers
 export const getState = () => state
 export const isAdmin = () => adminUnlocked
 export function useAdminFlag() { useSyncExternalStore(subscribe, () => version); return adminUnlocked }
+export const isAdminOn = () => adminUnlocked
 export function setAdmin(v: boolean) { adminUnlocked = v; emit() }
 
 /** Atualiza o estado e enfileira sync (fila offline). */

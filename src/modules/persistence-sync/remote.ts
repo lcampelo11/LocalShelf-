@@ -1,25 +1,40 @@
-import { getState, update, nowIso, replaceState } from './store'
+import { getState, update, nowIso, replaceState, isAdminOn } from './store'
 import type { State } from '../../types'
 
-const sb = () => getState().admin.supabase
-export const sbConfigured = () => !!(sb().url && sb().anon)
+const DEF_URL = 'https://nhpcbxaynaodnfkliqjz.supabase.co'
+const DEF_KEY = 'sb_publishable_tgtgsqNgOtWJbY7STFQDjg_0zusp9PU'
 /** Remove espaços, quebras de linha e aspas coladas junto com a chave/URL. */
 export const cleanKey = (v: string) => v.replace(/[\s"'“”]/g, '')
 export const cleanUrl = (v: string) => v.replace(/[\s"'“”]/g, '').replace(/\/+$/, '').replace(/\/rest\/v1$/, '')
 export const validSbUrl = (v: string) => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cleanUrl(v))
-/** Chaves legacy (JWT, "eyJ...") vão também em Authorization; as novas "sb_publishable_..." NÃO são JWT: só no header apikey. */
-function hdr() { const k = cleanKey(sb().anon); const h: Record<string, string> = { apikey: k, 'Content-Type': 'application/json' }; if (k.startsWith('eyJ')) h.Authorization = 'Bearer ' + k; return h }
-async function fail(r: Response): Promise<never> { let m = '', c = ''; try { const j = await r.json(); m = j.message || j.msg || j.error_description || ''; c = j.code || j.hint || '' } catch { /* corpo vazio */ } throw new Error(`Supabase ${r.status}${c ? ' [' + c + ']' : ''}${m ? ': ' + m : ''}`) }
-const base = () => cleanUrl(sb().url) + '/rest/v1/ls_kv'
+const ls = { get: (k: string) => { try { return localStorage.getItem(k) || '' } catch { return '' } }, set: (k: string, v: string) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k) } catch { /* ignora */ } } }
+const ss = { get: (k: string) => { try { return sessionStorage.getItem(k) || '' } catch { return '' } }, set: (k: string, v: string) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k) } catch { /* ignora */ } } }
+/** Todo acesso ao banco passa pela função "ls" no servidor (o banco em si está fechado). */
+export async function gw<T = Record<string, unknown>>(a: string, body: Record<string, unknown> = {}): Promise<T> {
+  const cfg = getState().admin.supabase
+  const r = await fetch(cleanUrl(cfg.url || DEF_URL) + '/functions/v1/ls', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cleanKey(cfg.anon || DEF_KEY) }, body: JSON.stringify({ a, ...body }) })
+  let j: Record<string, unknown> = {}; try { j = await r.json() } catch { /* corpo vazio */ }
+  if (!r.ok) { if (r.status === 401 && ss.get('ls_mt') && a.startsWith('kv')) ss.set('ls_mt', ''); throw new Error(String(j.error || 'Servidor ' + r.status)) }
+  return j as T
+}
+export const groupToken = () => ls.get('ls_gt'); export const groupName = () => ls.get('ls_gn')
+export const masterToken = () => ss.get('ls_mt')
+export const setMasterToken = (t: string) => ss.set('ls_mt', t)
+export const masterGroup = () => ls.get('ls_mg'); export const setMasterGroup = (g: string) => ls.set('ls_mg', g)
+export async function joinGroup(code: string) { const r = await gw<{ token: string; nome: string }>('join', { code }); ls.set('ls_gt', r.token); ls.set('ls_gn', r.nome); return r.nome }
+export async function gestorLogin(code: string, nome: string, pw: string) { const r = await gw<{ token: string; nome: string }>('gestor_login', { code, nome, pw }); ls.set('ls_gt', r.token); ls.set('ls_gn', r.nome); return r.nome }
+export const leaveGroup = () => { ls.set('ls_gt', ''); ls.set('ls_gn', '') }
+const tokenNow = () => (isAdminOn() && masterToken()) || groupToken()
+export const sbConfigured = () => !!tokenNow()
+const isMaster = () => !!(isAdminOn() && masterToken())
 
 export async function kvGet<T = unknown>(key: string): Promise<T | null> {
-  const r = await fetch(`${base()}?key=eq.${encodeURIComponent(key)}&select=value`, { headers: hdr() })
-  if (!r.ok) return fail(r)
-  const j = await r.json(); return j[0]?.value ?? null
+  const t = tokenNow(); if (!t) throw new Error('Sem acesso: entre com o código do time.')
+  return (await gw<{ value: T | null }>('kv_get', { token: t, key, ...(isMaster() ? { group: masterGroup() || 'master' } : {}) })).value
 }
 export async function kvSet(key: string, value: unknown) {
-  const r = await fetch(`${base()}?on_conflict=key`, { method: 'POST', headers: { ...hdr(), Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, value, updated_at: nowIso() }) })
-  if (!r.ok) return fail(r)
+  const t = tokenNow(); if (!t) throw new Error('Sem acesso: entre com o código do time.')
+  await gw('kv_set', { token: t, key, value, ...(isMaster() ? { group: masterGroup() || 'master' } : {}) })
 }
 /** Dados compartilhados entre aparelhos: usuários, alertas e empresas publicadas. */
 export function registrySnapshot() { const s = getState(); return { users: s.users, alerts: s.alerts, published: s.companies.filter(c => c.published) } }
@@ -56,26 +71,4 @@ export async function restoreFromCloud(): Promise<string> {
   if (!v) return 'Nada salvo na nuvem para este usuário.'
   replaceState({ ...s, ...v, admin: s.admin, users: s.users, alerts: s.alerts, deviceId: s.deviceId, session: s.session }); return 'Restaurado da nuvem.'
 }
-export const SCHEMA_SQL = `-- LocalShelf 2.0 - minimal schema (safe to run more than once)
-create table if not exists public.ls_kv (
-  key text primary key,
-  value jsonb not null,
-  updated_at timestamptz not null default now()
-);
-alter table public.ls_kv enable row level security;
--- WARNING: open policy for the anon key (small internal team only).
-drop policy if exists ls_kv_all on public.ls_kv;
-create policy ls_kv_all on public.ls_kv for all to anon using (true) with check (true);
-
--- HD photo bucket
-insert into storage.buckets (id, name, public) values ('auditorias-hd', 'auditorias-hd', true) on conflict (id) do nothing;
-drop policy if exists "Public read auditorias-hd" on storage.objects;
-drop policy if exists "Anon upload auditorias-hd" on storage.objects;
-drop policy if exists "Anon update auditorias-hd" on storage.objects;
-drop policy if exists "Anon delete auditorias-hd" on storage.objects;
-create policy "Public read auditorias-hd" on storage.objects for select to anon using (bucket_id = 'auditorias-hd');
-create policy "Anon upload auditorias-hd" on storage.objects for insert to anon with check (bucket_id = 'auditorias-hd');
-create policy "Anon update auditorias-hd" on storage.objects for update to anon using (bucket_id = 'auditorias-hd');
-create policy "Anon delete auditorias-hd" on storage.objects for delete to anon using (bucket_id = 'auditorias-hd');`
-// reenvia fila quando voltar a conexão
-window.addEventListener('online', () => { if (getState().queue.length) void syncNow() })
+export const SCHEMA_SQL = '-- O banco agora é criado e protegido pelo servidor. Nada para rodar.'

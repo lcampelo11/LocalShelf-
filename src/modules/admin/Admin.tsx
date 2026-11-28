@@ -2,10 +2,10 @@ import { useState, useEffect, type ReactNode } from 'react'
 import { useStore, update, go, replace, setAdmin, useAdminFlag, uid, nowIso, getState, replaceState, back } from '../persistence-sync/store'
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Pill, Seg, toast, Empty, Sheet } from '../ui-components/ui'
-import { enterTestMode, hasMaster, createMaster, verifyMaster, adminAction, checkAlertsAlarm } from '../auth-setup/auth'
+import { enterTestMode, masterStatus, createMaster, verifyMaster, adminAction, checkAlertsAlarm } from '../auth-setup/auth'
 import { discoverModels, PROVIDERS } from '../guardiao-ai/ai'
 import { WEBHOOK_EVENTS, fireWebhook } from './webhooks'
-import { cleanKey, cleanUrl, validSbUrl, SCHEMA_SQL, kvGet, pushRegistry, pullRegistry, restoreFromCloud, sbConfigured } from '../persistence-sync/remote'
+import { gw, masterToken, masterGroup, setMasterGroup, pushRegistry, pullRegistry, sbConfigured } from '../persistence-sync/remote'
 import { idbClear, idbSize } from '../persistence-sync/idb'
 import { download, todayStr, fmtDate, fmtDT } from '../ui-components/format'
 import { userExpired } from '../auth-setup/auth'
@@ -13,8 +13,10 @@ import type { ApiSlot } from '../../types'
 
 export function AdminLogin() {
   const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [msg, setMsg] = useState('')
-  return <Shell showBrands={false} title="Acesso Admin"><Card><Field label={hasMaster() ? 'Senha Master' : 'Criar Senha Master (mín. 6)'}><input type="password" value={pw} onChange={e => setPw(e.target.value)} /></Field>{!hasMaster() && <Field label="Repetir"><input type="password" value={pw2} onChange={e => setPw2(e.target.value)} /></Field>}{msg && <p className="text-crit text-sm mb-2">{msg}</p>}
-    <Btn onClick={async () => { if (!hasMaster()) { if (pw.length < 6 || pw !== pw2) return setMsg('Mín. 6 caracteres e iguais.'); await createMaster(pw); replace('admin') } else if (await verifyMaster(pw)) replace('admin'); else setMsg('Senha incorreta.') }}>Entrar</Btn></Card></Shell>
+  const [hm, setHm] = useState<boolean | null>(null); useEffect(() => { masterStatus().then(setHm).catch(() => setHm(true)) }, [])
+  const hasMaster = () => hm !== false
+  return <Shell showBrands={false} title="Acesso Admin"><Card><Field label={hasMaster() ? 'Senha Master' : 'Criar Senha Master (mín. 8)'}><input type="password" value={pw} onChange={e => setPw(e.target.value)} /></Field>{!hasMaster() && <Field label="Repetir"><input type="password" value={pw2} onChange={e => setPw2(e.target.value)} /></Field>}{msg && <p className="text-crit text-sm mb-2">{msg}</p>}
+    <Btn onClick={async () => { try { if (!hasMaster()) { if (pw.length < 8 || pw !== pw2) return setMsg('Mín. 8 caracteres e iguais.'); await createMaster(pw); replace('admin') } else { await verifyMaster(pw); replace('admin') } } catch (e) { setMsg((e as Error).message) } }}>Entrar</Btn></Card></Shell>
 }
 function Drawer({ n, t, badge, children }: { n: number; t: string; badge?: ReactNode; children: ReactNode }) {
   const [o, setO] = useState(false)
@@ -70,14 +72,18 @@ function D2() {
     <Btn small disabled={!j.trim()} onClick={() => { try { const arr = JSON.parse(j) as { nome: string; cnpj?: string; endereco?: string }[]; const d = todayStr(); update(x => { x.route = { ...x.route, days: { ...x.route.days, [d]: [...(x.route.days[d] || []), ...arr.map(r => ({ id: uid(), nomeOrig: r.nome, cnpj: r.cnpj, endereco: r.endereco, status: 'rota' as const, items: [] }))] } } }, 'route'); setJ(''); toast(arr.length + ' lojas no roteiro de hoje') } catch { toast('JSON inválido', 'err') } }}>Importar</Btn></Drawer>
 }
 function D3() {
-  const s = useStore(); const sb = s.admin.supabase; const [sql, setSql] = useState(false); const [msg, setMsg] = useState('')
-  return <Drawer n={3} t="Banco de Dados Nuvem (Supabase)" badge={<Pill tone={sbConfigured() ? 'ok' : 'warn'}>{sbConfigured() ? 'on' : 'off'}</Pill>}>
-    <Field label="Project URL"><input value={sb.url} onChange={e => update(x => { x.admin.supabase = { ...sb, url: cleanUrl(e.target.value) } })} placeholder="https://xxxx.supabase.co" />{sb.url && !validSbUrl(sb.url) && <p className="text-xs text-crit mt-1">A URL deve ser https://SEU-PROJETO.supabase.co</p>}</Field>
-    <Field label="Anon Key"><input type="password" value={sb.anon} onChange={e => update(x => { x.admin.supabase = { ...sb, anon: cleanKey(e.target.value) } })} placeholder="eyJ... ou sb_publishable_..." /></Field>
-    <Field label="Bucket HD"><input value={sb.bucket} onChange={e => update(x => { x.admin.supabase = { ...sb, bucket: e.target.value.trim() } })} placeholder="auditorias-hd" /></Field>
-    <div className="flex gap-2 flex-wrap mb-2"><Btn small kind="silver" onClick={() => setSql(true)}>Gerar Schema SQL</Btn><Btn small kind="ghost" onClick={async () => { try { await kvGet('ping'); setMsg('✅ Conectou e a tabela ls_kv existe.') } catch (e) { setMsg('❌ ' + (e as Error).message) } }}>Testar</Btn><Btn small kind="ghost" onClick={async () => { try { setMsg(await restoreFromCloud()) } catch (e) { setMsg((e as Error).message) } }}>Restaurar da nuvem</Btn></div>{msg && <p className="text-sm">{msg}</p>}
-    <div className="text-xs text-silver-muted mt-2">Fila offline: <b>{s.queue.length}</b> itens {s.queue.slice(0, 6).map(q => <Pill key={q.id}>{q.key.split(':')[0]}</Pill>)}</div>
-    <Sheet open={sql} onClose={() => setSql(false)} title="Schema SQL"><pre translate="no" className="notranslate text-xs mono whitespace-pre-wrap bg-black/30 p-2 rounded-lg mb-3">{SCHEMA_SQL}</pre><Btn onClick={() => navigator.clipboard?.writeText(SCHEMA_SQL).then(() => toast('SQL copiado'))}>Copiar</Btn></Sheet></Drawer>
+  const [g, setG] = useState<{ id: string; nome: string; code: string; gestores: { id: string; nome: string }[] }[]>([]); const [nome, setNome] = useState(''); const [gn, setGn] = useState(''); const [gp, setGp] = useState(''); const [sel, setSel] = useState(masterGroup()); const [err, setErr] = useState('')
+  const call = async (a: string, b: Record<string, unknown> = {}) => { try { setErr(''); const r = await gw<{ groups?: typeof g }>(a, { token: masterToken(), ...b }); if (r.groups) setG(r.groups) } catch (e) { setErr((e as Error).message) } }
+  useEffect(() => { call('groups') }, [])
+  return <Drawer n={3} t="Grupos, Gestores & Códigos (servidor)" badge={<Pill tone={masterToken() ? 'ok' : 'warn'}>{g.length} grupos</Pill>}>
+    <p className="text-xs text-silver-muted mb-2">Cada grupo (ex.: PepsiCo RJ, Nestlé) tem dados isolados e um código de convite. Quem entra com o código vê só aquele grupo. Gestores têm senha própria. O banco fica fechado: tudo passa pelo servidor.</p>
+    {err && <p className="text-crit text-sm mb-2">{err}</p>}
+    {g.map(x => <Card key={x.id} className="mb-2"><div className="flex items-center gap-2"><div className="flex-1"><div className="font-semibold">{x.nome}</div><div className="mono text-sm">Código: {x.code}</div></div><Btn small kind={sel === x.id ? 'primary' : 'ghost'} onClick={() => { setMasterGroup(x.id); setSel(x.id); toast('Painel agora gerencia: ' + x.nome) }}>{sel === x.id ? 'ativo' : 'gerenciar'}</Btn></div>
+      <div className="text-xs text-silver-muted mt-2">Gestores: {x.gestores.length ? x.gestores.map(y => <span key={y.id} className="mr-2">{y.nome} <button className="text-crit" onClick={() => call('gestor_remove', { group: x.id, id: y.id })}>✕</button></span>) : 'nenhum'}</div>
+      <div className="flex gap-2 mt-2"><Btn small kind="ghost" onClick={() => call('group_save', { id: x.id, nome: x.nome, newCode: true })}>Novo código</Btn><Btn small kind="ghost" onClick={() => { if (confirm('Excluir o grupo ' + x.nome + '? Os dados dele ficam no servidor, mas ninguém mais entra.')) call('group_delete', { id: x.id }).then(() => call('groups')) }}>Excluir</Btn></div></Card>)}
+    <Field label="Novo grupo"><div className="flex gap-2"><input value={nome} onChange={e => setNome(e.target.value)} placeholder="ex.: PepsiCo RJ" /><Btn small kind="silver" disabled={!nome.trim()} onClick={() => { call('group_save', { nome }); setNome('') }}>Criar</Btn></div></Field>
+    {g.length > 0 && <Field label="Novo gestor no grupo ativo" hint="Pode haver vários gestores por grupo. Senha mín. 6."><div className="grid grid-cols-2 gap-2"><input value={gn} onChange={e => setGn(e.target.value)} placeholder="Nome do gestor" /><input type="password" value={gp} onChange={e => setGp(e.target.value)} placeholder="Senha" /></div><Btn small className="mt-2" disabled={!gn.trim() || gp.length < 6 || !sel} onClick={() => { call('gestor_add', { group: sel, nome: gn, pw: gp }); setGn(''); setGp('') }}>Adicionar gestor</Btn></Field>}
+  </Drawer>
 }
 function D4() {
   const s = useStore()
