@@ -37,10 +37,10 @@ export async function consultarCnpj(cnpj: string) {
   const d = digits(cnpj); const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000)
   try {
     const r = await fetch('https://brasilapi.com.br/api/cnpj/v1/' + d, { signal: ctrl.signal })
-    if (r.ok) { const j = await r.json(); return { razao: j.razao_social as string, fantasia: (j.nome_fantasia || j.razao_social) as string, endereco: [j.descricao_tipo_de_logradouro, j.logradouro, j.numero, j.bairro, j.municipio, j.uf].filter(Boolean).join(' ').replace(/ ([^ ]+)$/, '/$1'), segmento: (j.cnae_fiscal_descricao || '') as string } }
+    if (r.ok) { const j = await r.json(); return { razao: j.razao_social as string, fantasia: (j.nome_fantasia || j.razao_social) as string, endereco: [j.descricao_tipo_de_logradouro, j.logradouro, j.numero, j.bairro, j.municipio, j.uf].filter(Boolean).join(' ').replace(/ ([^ ]+)$/, '/$1'), segmento: (j.cnae_fiscal_descricao || '') as string, cnae: String(j.cnae_fiscal || '') } }
     const r2 = await fetch('https://publica.cnpj.ws/cnpj/' + d, { signal: ctrl.signal }); if (!r2.ok) throw new Error('CNPJ não encontrado')
     const j = await r2.json(); const e = j.estabelecimento || {}
-    return { razao: j.razao_social as string, fantasia: (e.nome_fantasia || j.razao_social) as string, endereco: [e.tipo_logradouro, e.logradouro, e.numero, e.bairro, e.cidade?.nome, e.estado?.sigla].filter(Boolean).join(' '), segmento: (e.atividade_principal?.descricao || '') as string }
+    return { razao: j.razao_social as string, fantasia: (e.nome_fantasia || j.razao_social) as string, endereco: [e.tipo_logradouro, e.logradouro, e.numero, e.bairro, e.cidade?.nome, e.estado?.sigla].filter(Boolean).join(' '), segmento: (e.atividade_principal?.descricao || '') as string, cnae: String(e.atividade_principal?.subclasse || '').replace(/\D/g, '') }
   } finally { clearTimeout(tm) }
 }
 
@@ -68,4 +68,22 @@ export async function logoDeUrl(url: string): Promise<string> {
     return await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(b) })
   }
   try { return await tentar(u) } catch { return await tentar('https://wsrv.nl/?w=600&output=png&url=' + encodeURIComponent(u)) }
+}
+
+/** Perfil de loja a partir do CNAE principal (fonte oficial da Receita). */
+export function perfilPorCnae(cnae: string, razao = ''): 'Vizinhança' | 'Super' | 'Hiper' | 'Atacadista' | 'Atacarejo' | undefined {
+  const c = cnae.replace(/\D/g, ''); const r = razao.toLowerCase()
+  if (c === '4711301') return 'Hiper'
+  if (c === '4711302') return 'Super'
+  if (c === '4712100') return 'Vizinhança'
+  if (c.startsWith('4639') || c.startsWith('4637') || c.startsWith('4691')) return /atacarej|assa[ií]|atacad/.test(r) ? 'Atacarejo' : 'Atacadista'
+  return undefined
+}
+/** Descobre CNPJ + site da loja pesquisando na web (Gemini com Google Search). Valida o dígito verificador. */
+export async function descobrirLoja(nome: string, endereco: string): Promise<{ cnpj?: string; site?: string }> {
+  const { askAI, parseJSON } = await import('../guardiao-ai/ai')
+  const { validCnpj } = await import('../ui-components/format')
+  const r = await askAI('busca', 'Você pesquisa dados públicos de lojas de varejo brasileiras. Responda só JSON.', `Encontre o CNPJ da filial (estabelecimento) e o site oficial desta loja. Loja: "${nome}". Endereço: "${endereco}". Responda apenas {"cnpj":"00.000.000/0000-00","site":"https://..."}. Se não tiver certeza de um campo, deixe "". NÃO invente.`, [], true, true)
+  const j = parseJSON<{ cnpj?: string; site?: string }>(r.text)
+  return { cnpj: validCnpj(j.cnpj || '') ? j.cnpj : undefined, site: /^https?:\/\//.test(j.site || '') ? j.site : undefined }
 }

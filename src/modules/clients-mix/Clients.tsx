@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useStore, update, go, back, replace, uid, useScreen, opsOf } from '../persistence-sync/store'
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Title, Pill, LogoBox, ImagePick, Empty, Seg, Search, toast, Confirm } from '../ui-components/ui'
-import { consultarCnpj, logoProvisoria, logoDeUrl } from '../companies-catalog/catalogSearch'
+import { consultarCnpj, logoProvisoria, logoDeUrl, perfilPorCnae, descobrirLoja } from '../companies-catalog/catalogSearch'
 import { norm, fmtCnpj, waLink, daysUntil } from '../ui-components/format'
 import { t } from '../auth-setup/i18n'
 import type { Client, Contact, Perfil } from '../../types'
@@ -24,14 +24,14 @@ export function ClientsHome() {
   </Shell>
 }
 
-interface Hit { name: string; addr: string; lat: number; lng: number }
+interface Hit { name: string; addr: string; lat: number; lng: number; site?: string }
 async function buscarUnidades(q: string, uf: string, ms: number): Promise<Hit[]> {
   const c = new AbortController(); const tm = setTimeout(() => c.abort(), ms)
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=20&countrycodes=br&q=${encodeURIComponent(q + ', ' + (UF_FULL[uf] || uf))}`, { signal: c.signal, headers: { 'Accept-Language': 'pt-BR' } })
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&extratags=1&limit=20&countrycodes=br&q=${encodeURIComponent(q + ', ' + (UF_FULL[uf] || uf))}`, { signal: c.signal, headers: { 'Accept-Language': 'pt-BR' } })
     if (!r.ok) throw new Error('HTTP ' + r.status)
-    const j = await r.json() as { display_name: string; lat: string; lon: string; name?: string; address?: { state?: string } }[]
-    return j.filter(x => !x.address?.state || x.address.state === UF_FULL[uf]).map(x => ({ name: x.name || x.display_name.split(',')[0], addr: x.display_name.split(',').slice(0, 5).join(','), lat: +x.lat, lng: +x.lon }))
+    const j = await r.json() as { display_name: string; lat: string; lon: string; name?: string; address?: { state?: string }; extratags?: Record<string, string> }[]
+    return j.filter(x => !x.address?.state || x.address.state === UF_FULL[uf]).map(x => ({ name: x.name || x.display_name.split(',')[0], addr: x.display_name.split(',').slice(0, 5).join(','), lat: +x.lat, lng: +x.lon, site: x.extratags?.website || x.extratags?.['contact:website'] }))
   } finally { clearTimeout(tm) }
 }
 async function logoOnline(domain: string): Promise<string> {
@@ -46,16 +46,28 @@ export function ClientForm() {
   const set = (p: Partial<Client>) => setC({ ...c, ...p })
   const exists = s.clients.some(x => x.id === c.id)
   const days = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
+  async function completar() {
+    setBusy(true)
+    try {
+      let cnpj = c.cnpj; let site = dom
+      if (cnpj.replace(/\D/g, '').length !== 14) { toast('Pesquisando CNPJ na web…'); const d = await descobrirLoja(c.nome, c.endComercial); if (!d.cnpj) { toast('Não achei o CNPJ com segurança. Digite manualmente.', 'warn'); setBusy(false); return } cnpj = fmtCnpj(d.cnpj); if (d.site) { site = d.site; setDom(d.site) } }
+      const r = await consultarCnpj(cnpj); const pf = perfilPorCnae(r.cnae, r.razao)
+      setC(p => ({ ...p, cnpj, razao: p.razao || r.razao, nome: p.nome || r.fantasia, rede: p.rede || r.fantasia, endComercial: p.endComercial || r.endereco, perfil: pf || p.perfil }))
+      toast('Dados preenchidos' + (pf ? ' · perfil ' + pf : ''))
+      if (!c.logo) { let lg: string | null = null; if (site) { try { lg = await logoOnline(site) } catch { /* tenta pelo nome */ } } if (!lg) lg = await logoProvisoria(r.fantasia || r.razao); if (lg) setC(p => ({ ...p, logo: p.logo || lg! })) }
+    } catch (e) { toast('Não consegui: ' + (e as Error).message, 'warn') }
+    setBusy(false)
+  }
   async function search() { if (!s.uf) return toast('Defina a UF primeiro (menu).', 'warn'); setBusy(true); try { const h = await buscarUnidades(q, s.uf, s.admin.timeout * 1000); setHits(h); if (!h.length) toast('Nada encontrado em ' + s.uf + '. Cadastre manualmente.', 'warn') } catch (e) { toast('Busca falhou (' + ((e as Error).name === 'AbortError' ? 'tempo esgotado' : (e as Error).message) + '). Cadastre manualmente.', 'warn') } setBusy(false) }
   return <Shell showBrands={false} title={isNew ? 'Novo cliente / loja' : 'Editar cliente'}>
     {isNew && <Card className="mb-3"><Field label={`Buscar loja/rede em ${s.uf || '—'}`} hint="Lista unidades reais da UF ativa. Pode pular e digitar manualmente."><div className="flex gap-2"><input value={q} onChange={e => setQ(e.target.value)} placeholder="ex.: nome da rede + bairro" /><Btn small kind="silver" disabled={busy || q.length < 3} onClick={search}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
-      {hits && hits.map((h, i) => <button key={i} className="block w-full text-left border-t border-silver/20 py-2" onClick={() => { set({ nome: h.name, rede: h.name, endComercial: h.addr, lat: h.lat, lng: h.lng }); setHits(null) }}><div className="text-sm font-semibold">{h.name}</div><div className="text-xs text-silver-muted">{h.addr}</div></button>)}</Card>}
+      {hits && hits.map((h, i) => <button key={i} className="block w-full text-left border-t border-silver/20 py-2" onClick={() => { set({ nome: h.name, rede: h.name, endComercial: h.addr, lat: h.lat, lng: h.lng }); if (h.site) setDom(h.site); setHits(null) }}><div className="text-sm font-semibold">{h.name}</div><div className="text-xs text-silver-muted">{h.addr}</div></button>)}</Card>}
     <Card>
       <ImagePick label="Logomarca (upload / foto / galeria)" value={c.logo} onChange={v => set({ logo: v || undefined })} />
       <Field label="Link da logo ou site da rede (opcional)" hint="Cole o link direto da imagem (.png/.jpg) ou o site da rede."><div className="flex gap-2"><input value={dom} onChange={e => setDom(e.target.value)} inputMode="url" placeholder="https://..." /><Btn small kind="ghost" disabled={!dom} onClick={async () => { try { set({ logo: /\.(png|jpe?g|webp|svg|gif)(\?|$)/i.test(dom) ? await logoDeUrl(dom) : await logoOnline(dom) }); toast('Logo encontrada') } catch { toast('Sem logo online. Envie manualmente acima.', 'warn') } }}>Buscar</Btn></div></Field>
       <Field label="Nome da loja"><input value={c.nome} onChange={e => set({ nome: e.target.value })} /></Field>
       <Field label="Rede / Bandeira"><input value={c.rede} onChange={e => set({ rede: e.target.value })} /></Field>
-      <Field label="CNPJ" hint="Digite o CNPJ e toque em Buscar: preenche razão social, endereço e tenta a logo."><div className="flex gap-2"><input className="mono" value={c.cnpj} onChange={e => set({ cnpj: fmtCnpj(e.target.value) })} inputMode="numeric" /><Btn small kind="silver" disabled={busy || c.cnpj.replace(/\D/g, '').length !== 14} onClick={async () => { setBusy(true); try { const r = await consultarCnpj(c.cnpj); setC(p => ({ ...p, razao: p.razao || r.razao, nome: p.nome || r.fantasia, rede: p.rede || r.fantasia, endComercial: p.endComercial || r.endereco })); toast('Dados preenchidos'); if (!c.logo) { const lg = await logoProvisoria(r.fantasia || r.razao); if (lg) setC(p => ({ ...p, logo: p.logo || lg })) } } catch (e) { toast('Não consegui consultar: ' + (e as Error).message, 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
+      <Field label="CNPJ" hint="Com o CNPJ: preenche razão social, endereço, perfil e logo. Sem CNPJ: pesquisa na web pelo nome + endereço (precisa de chave Gemini no cofre)."><div className="flex gap-2"><input className="mono" value={c.cnpj} onChange={e => set({ cnpj: fmtCnpj(e.target.value) })} inputMode="numeric" /><Btn small kind="silver" disabled={busy || (c.cnpj.replace(/\D/g, '').length !== 14 && !(c.nome || c.endComercial))} onClick={completar}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
       <Field label="Razão social"><input value={c.razao} onChange={e => set({ razao: e.target.value })} /></Field>
       <Field label="Endereço comercial (frente)"><input value={c.endComercial} onChange={e => set({ endComercial: e.target.value })} /></Field>
       <Field label="Endereço de entrega / docas (fundos / faturamento)"><input value={c.endDocas} onChange={e => set({ endDocas: e.target.value })} /></Field>
