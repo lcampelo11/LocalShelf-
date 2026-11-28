@@ -43,3 +43,18 @@ export async function consultarCnpj(cnpj: string) {
     return { razao: j.razao_social as string, fantasia: (e.nome_fantasia || j.razao_social) as string, endereco: [e.tipo_logradouro, e.logradouro, e.numero, e.bairro, e.cidade?.nome, e.estado?.sigla].filter(Boolean).join(' '), segmento: (e.atividade_principal?.descricao || '') as string }
   } finally { clearTimeout(tm) }
 }
+
+// Logo provisória: tenta o ícone do site da empresa (deduzido do nome fantasia). Não é a logomarca oficial.
+export async function logoProvisoria(nome: string): Promise<string | null> {
+  const w = nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(x => x && !['ltda', 'sa', 'eireli', 'me', 'epp', 'do', 'da', 'de', 'comercio', 'industria', 'brasil'].includes(x))[0]
+  if (!w) return null
+  for (const dom of [w + '.com.br', w + '.com']) {
+    try {
+      const r = await fetch('https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&url=' + encodeURIComponent('https://' + dom) + '&size=128')
+      if (!r.ok) continue
+      const b = await r.blob(); if (b.size < 300) continue
+      return await new Promise<string>((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = rej; f.readAsDataURL(b) })
+    } catch { /* tenta o próximo */ }
+  }
+  return null
+}

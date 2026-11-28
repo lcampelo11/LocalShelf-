@@ -3,7 +3,7 @@ import { useStore, update, go, back, replace, uid, useScreen } from '../persiste
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Title, Pill, LogoBox, ImagePick, Empty, Sheet, toast, PrioStar, Search, Confirm } from '../ui-components/ui'
 import { fmtCnpj, validCnpj, norm } from '../ui-components/format'
-import { buscarCatalogoWeb, consultarCnpj, type SearchReport } from './catalogSearch'
+import { buscarCatalogoWeb, consultarCnpj, logoProvisoria, type SearchReport } from './catalogSearch'
 import { parseGuia, cruzar, rowToSku, type GuiaRow, type Diverg } from './guia'
 import type { Company, Sku } from '../../types'
 
@@ -29,7 +29,7 @@ export function CompanyForm() {
   return <Shell showBrands={false} title={isNew ? 'Nova empresa' : 'Editar empresa'}>
     <Card><ImagePick label="Logomarca HD" value={c.logo} onChange={v => set('logo', v || undefined)} />
       <Field label="CNPJ" hint={c.cnpj && !validCnpj(c.cnpj) ? '⚠ CNPJ inválido (não bloqueia o salvamento)' : 'Validação automática BrasilAPI / CNPJ.ws'}><div className="flex gap-2"><input className="mono" value={c.cnpj} onChange={e => set('cnpj', fmtCnpj(e.target.value))} inputMode="numeric" />
-        <Btn small kind="silver" disabled={busy || !validCnpj(c.cnpj)} onClick={async () => { setBusy(true); try { const r = await consultarCnpj(c.cnpj); setC(p => ({ ...p, razao: p.razao || r.razao, fantasia: p.fantasia || r.fantasia, endereco: p.endereco || r.endereco, segmento: p.segmento || r.segmento })); toast('Dados preenchidos') } catch (e) { toast('Não consegui consultar: ' + (e as Error).message, 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
+        <Btn small kind="silver" disabled={busy || !validCnpj(c.cnpj)} onClick={async () => { setBusy(true); try { const r = await consultarCnpj(c.cnpj); setC(p => ({ ...p, razao: p.razao || r.razao, fantasia: p.fantasia || r.fantasia, endereco: p.endereco || r.endereco, segmento: p.segmento || r.segmento })); toast('Dados preenchidos'); if (!c.logo) { const lg = await logoProvisoria(r.fantasia || r.razao); if (lg) { setC(p => ({ ...p, logo: p.logo || lg })); toast('Logo provisória (ícone do site). Envie a oficial HD acima.') } else toast('Logo não encontrada online. Envie a logomarca HD acima.', 'warn') } } catch (e) { toast('Não consegui consultar: ' + (e as Error).message, 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
       <Field label="Razão social"><input value={c.razao} onChange={e => set('razao', e.target.value)} /></Field>
       <Field label="Nome fantasia"><input value={c.fantasia} onChange={e => set('fantasia', e.target.value)} /></Field>
       <Field label="Endereço"><input value={c.endereco} onChange={e => set('endereco', e.target.value)} /></Field>
