@@ -5,7 +5,7 @@ import { Btn, Card, Field, Pill, Seg, toast, Empty, Sheet } from '../ui-componen
 import { enterTestMode, hasMaster, createMaster, verifyMaster, adminAction, checkAlertsAlarm } from '../auth-setup/auth'
 import { discoverModels } from '../guardiao-ai/ai'
 import { WEBHOOK_EVENTS, fireWebhook } from './webhooks'
-import { SCHEMA_SQL, kvGet, pushRegistry, pullRegistry, restoreFromCloud, sbConfigured } from '../persistence-sync/remote'
+import { cleanKey, cleanUrl, validSbUrl, SCHEMA_SQL, kvGet, pushRegistry, pullRegistry, restoreFromCloud, sbConfigured } from '../persistence-sync/remote'
 import { idbClear, idbSize } from '../persistence-sync/idb'
 import { download, todayStr, fmtDate, fmtDT } from '../ui-components/format'
 import { userExpired } from '../auth-setup/auth'
@@ -22,6 +22,7 @@ function Drawer({ n, t, badge, children }: { n: number; t: string; badge?: React
 }
 export function Admin() {
   const ok = useAdminFlag(); const s = useStore()
+  useEffect(() => { if (getState().admin.supabase.bucket === 'localshelf-hd') update(x => { x.admin.supabase = { ...x.admin.supabase, bucket: 'auditorias-hd' } }) }, [])
   useEffect(() => { if (!ok) return; const f = () => { pullRegistry().catch(() => {}); checkAlertsAlarm() }; f(); const id = setInterval(f, 6000); return () => clearInterval(id) }, [ok])
   if (!ok) return <AdminLogin />
   const pend = s.users.filter(u => u.status === 'pendente').length; const al = s.alerts.filter(a => !a.done).length
@@ -58,12 +59,12 @@ function D2() {
 function D3() {
   const s = useStore(); const sb = s.admin.supabase; const [sql, setSql] = useState(false); const [msg, setMsg] = useState('')
   return <Drawer n={3} t="Banco de Dados Nuvem (Supabase)" badge={<Pill tone={sbConfigured() ? 'ok' : 'warn'}>{sbConfigured() ? 'on' : 'off'}</Pill>}>
-    <Field label="Project URL"><input value={sb.url} onChange={e => update(x => { x.admin.supabase = { ...sb, url: e.target.value.trim() } })} placeholder="https://xxxx.supabase.co" /></Field>
-    <Field label="Anon Key"><input type="password" value={sb.anon} onChange={e => update(x => { x.admin.supabase = { ...sb, anon: e.target.value.trim() } })} /></Field>
-    <Field label="Bucket HD"><input value={sb.bucket} onChange={e => update(x => { x.admin.supabase = { ...sb, bucket: e.target.value.trim() } })} /></Field>
-    <div className="flex gap-2 flex-wrap mb-2"><Btn small kind="silver" onClick={() => setSql(true)}>Gerar Schema SQL</Btn><Btn small kind="ghost" onClick={async () => { try { await kvGet('ping'); setMsg('✅ Conectou e a tabela ls_kv existe.') } catch (e) { setMsg('❌ ' + (e as Error).message + ' — rode o SQL no Supabase.') } }}>Testar</Btn><Btn small kind="ghost" onClick={async () => { try { setMsg(await restoreFromCloud()) } catch (e) { setMsg((e as Error).message) } }}>Restaurar da nuvem</Btn></div>{msg && <p className="text-sm">{msg}</p>}
+    <Field label="Project URL"><input value={sb.url} onChange={e => update(x => { x.admin.supabase = { ...sb, url: cleanUrl(e.target.value) } })} placeholder="https://xxxx.supabase.co" />{sb.url && !validSbUrl(sb.url) && <p className="text-xs text-crit mt-1">A URL deve ser https://SEU-PROJETO.supabase.co</p>}</Field>
+    <Field label="Anon Key"><input type="password" value={sb.anon} onChange={e => update(x => { x.admin.supabase = { ...sb, anon: cleanKey(e.target.value) } })} placeholder="eyJ... ou sb_publishable_..." /></Field>
+    <Field label="Bucket HD"><input value={sb.bucket} onChange={e => update(x => { x.admin.supabase = { ...sb, bucket: e.target.value.trim() } })} placeholder="auditorias-hd" /></Field>
+    <div className="flex gap-2 flex-wrap mb-2"><Btn small kind="silver" onClick={() => setSql(true)}>Gerar Schema SQL</Btn><Btn small kind="ghost" onClick={async () => { try { await kvGet('ping'); setMsg('✅ Conectou e a tabela ls_kv existe.') } catch (e) { setMsg('❌ ' + (e as Error).message) } }}>Testar</Btn><Btn small kind="ghost" onClick={async () => { try { setMsg(await restoreFromCloud()) } catch (e) { setMsg((e as Error).message) } }}>Restaurar da nuvem</Btn></div>{msg && <p className="text-sm">{msg}</p>}
     <div className="text-xs text-silver-muted mt-2">Fila offline: <b>{s.queue.length}</b> itens {s.queue.slice(0, 6).map(q => <Pill key={q.id}>{q.key.split(':')[0]}</Pill>)}</div>
-    <Sheet open={sql} onClose={() => setSql(false)} title="Schema SQL"><pre className="text-xs mono whitespace-pre-wrap bg-black/30 p-2 rounded-lg mb-3">{SCHEMA_SQL}</pre><Btn onClick={() => navigator.clipboard?.writeText(SCHEMA_SQL).then(() => toast('SQL copiado'))}>Copiar</Btn></Sheet></Drawer>
+    <Sheet open={sql} onClose={() => setSql(false)} title="Schema SQL"><pre translate="no" className="notranslate text-xs mono whitespace-pre-wrap bg-black/30 p-2 rounded-lg mb-3">{SCHEMA_SQL}</pre><Btn onClick={() => navigator.clipboard?.writeText(SCHEMA_SQL).then(() => toast('SQL copiado'))}>Copiar</Btn></Sheet></Drawer>
 }
 function D4() {
   const s = useStore()

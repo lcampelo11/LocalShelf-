@@ -3,17 +3,23 @@ import type { State } from '../../types'
 
 const sb = () => getState().admin.supabase
 export const sbConfigured = () => !!(sb().url && sb().anon)
-function hdr() { return { apikey: sb().anon, Authorization: 'Bearer ' + sb().anon, 'Content-Type': 'application/json' } }
-const base = () => sb().url.replace(/\/$/, '') + '/rest/v1/ls_kv'
+/** Remove espaços, quebras de linha e aspas coladas junto com a chave/URL. */
+export const cleanKey = (v: string) => v.replace(/[\s"'“”]/g, '')
+export const cleanUrl = (v: string) => v.replace(/[\s"'“”]/g, '').replace(/\/+$/, '').replace(/\/rest\/v1$/, '')
+export const validSbUrl = (v: string) => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cleanUrl(v))
+/** Chaves legacy (JWT, "eyJ...") vão também em Authorization; as novas "sb_publishable_..." NÃO são JWT: só no header apikey. */
+function hdr() { const k = cleanKey(sb().anon); const h: Record<string, string> = { apikey: k, 'Content-Type': 'application/json' }; if (k.startsWith('eyJ')) h.Authorization = 'Bearer ' + k; return h }
+async function fail(r: Response): Promise<never> { let m = '', c = ''; try { const j = await r.json(); m = j.message || j.msg || j.error_description || ''; c = j.code || j.hint || '' } catch { /* corpo vazio */ } throw new Error(`Supabase ${r.status}${c ? ' [' + c + ']' : ''}${m ? ': ' + m : ''}`) }
+const base = () => cleanUrl(sb().url) + '/rest/v1/ls_kv'
 
 export async function kvGet<T = unknown>(key: string): Promise<T | null> {
   const r = await fetch(`${base()}?key=eq.${encodeURIComponent(key)}&select=value`, { headers: hdr() })
-  if (!r.ok) throw new Error('Supabase ' + r.status)
+  if (!r.ok) return fail(r)
   const j = await r.json(); return j[0]?.value ?? null
 }
 export async function kvSet(key: string, value: unknown) {
   const r = await fetch(`${base()}?on_conflict=key`, { method: 'POST', headers: { ...hdr(), Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, value, updated_at: nowIso() }) })
-  if (!r.ok) throw new Error('Supabase ' + r.status)
+  if (!r.ok) return fail(r)
 }
 /** Dados compartilhados entre aparelhos: usuários, alertas e empresas publicadas. */
 export function registrySnapshot() { const s = getState(); return { users: s.users, alerts: s.alerts, published: s.companies.filter(c => c.published) } }
@@ -50,17 +56,26 @@ export async function restoreFromCloud(): Promise<string> {
   if (!v) return 'Nada salvo na nuvem para este usuário.'
   replaceState({ ...s, ...v, admin: s.admin, users: s.users, alerts: s.alerts, deviceId: s.deviceId, session: s.session }); return 'Restaurado da nuvem.'
 }
-export const SCHEMA_SQL = `-- LocalShelf 2.0 — esquema mínimo
+export const SCHEMA_SQL = `-- LocalShelf 2.0 - minimal schema (safe to run more than once)
 create table if not exists public.ls_kv (
   key text primary key,
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
 alter table public.ls_kv enable row level security;
--- ATENÇÃO: política aberta para a chave anon (uso interno de equipe pequena).
--- Para produção, troque por Supabase Auth + políticas por usuário.
+-- WARNING: open policy for the anon key (small internal team only).
 drop policy if exists ls_kv_all on public.ls_kv;
 create policy ls_kv_all on public.ls_kv for all to anon using (true) with check (true);
--- Bucket de fotos HD: crie em Storage com o nome configurado no Admin.`
+
+-- HD photo bucket
+insert into storage.buckets (id, name, public) values ('auditorias-hd', 'auditorias-hd', true) on conflict (id) do nothing;
+drop policy if exists "Public read auditorias-hd" on storage.objects;
+drop policy if exists "Anon upload auditorias-hd" on storage.objects;
+drop policy if exists "Anon update auditorias-hd" on storage.objects;
+drop policy if exists "Anon delete auditorias-hd" on storage.objects;
+create policy "Public read auditorias-hd" on storage.objects for select to anon using (bucket_id = 'auditorias-hd');
+create policy "Anon upload auditorias-hd" on storage.objects for insert to anon with check (bucket_id = 'auditorias-hd');
+create policy "Anon update auditorias-hd" on storage.objects for update to anon using (bucket_id = 'auditorias-hd');
+create policy "Anon delete auditorias-hd" on storage.objects for delete to anon using (bucket_id = 'auditorias-hd');`
 // reenvia fila quando voltar a conexão
 window.addEventListener('online', () => { if (getState().queue.length) void syncNow() })

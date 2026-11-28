@@ -10,7 +10,7 @@ function initial(): State {
   return {
     v: 2, lang: 'pt', uf: '', theme: 'dark', deviceId: uid() + uid(), session: {},
     settings: { alertDays: [20, 15, 10, 5], cobertura: 7, voice: true },
-    admin: { apis: Array.from({ length: 5 }, (_, i) => ({ id: 'slot' + i, nome: 'Slot ' + (i + 1), provider: 'gemini' as const, key: '', baseUrl: '', model: '', models: [] })), routing: { ocr: '', busca: '', guardiao: '' }, fallback: 'cascade', timeout: 30, webhooks: {}, supabase: { url: '', anon: '', bucket: 'localshelf-hd' }, multiEmpresa: true },
+    admin: { apis: Array.from({ length: 5 }, (_, i) => ({ id: 'slot' + i, nome: 'Slot ' + (i + 1), provider: 'gemini' as const, key: '', baseUrl: '', model: '', models: [] })), routing: { ocr: '', busca: '', guardiao: '' }, fallback: 'cascade', timeout: 30, webhooks: {}, supabase: { url: '', anon: '', bucket: 'auditorias-hd' }, multiEmpresa: true },
     users: [], alerts: [], companies: [], clients: [], ops: {}, route: { days: {}, aliases: {} }, queue: [], feedback: [], rules: [], sugestoes: []
   }
 }
