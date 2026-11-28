@@ -19,7 +19,7 @@ export interface RouteItem { id: string; nomeOrig: string; cnpj?: string; endere
 export interface Profile { nome: string; matricula: string; cargo: string; equipe: string; gerente: string; supervisor: string; lojas: string }
 export interface User { id: string; nome: string; tel: string; empresa: string; equipe: string; senha: string; status: 'pendente' | 'ativo' | 'bloqueado'; deviceId: string; device: string; validade: string; temp?: string; profile?: Profile; onboarded?: boolean; criadoEm: string }
 export interface DeviceAlert { id: string; userId: string; nome: string; deviceId: string; device: string; at: string; done?: string }
-export interface ApiSlot { id: string; nome: string; provider: 'gemini' | 'openai' | 'anthropic' | 'custom'; key: string; baseUrl: string; model: string; models: string[] }
+export interface ApiSlot { id: string; nome: string; provider: 'gemini' | 'openai' | 'anthropic' | 'grok' | 'deepseek' | 'groq' | 'mistral' | 'openrouter' | 'perplexity' | 'custom'; key: string; baseUrl: string; model: string; models: string[] }
 export interface Feedback { id: string; at: string; q: string; a: string; ok: boolean; nota?: string }
 export interface Rule { id: string; at: string; txt: string; status: 'fila' | 'publicada' | 'rejeitada' }
 export interface SyncItem { id: string; at: string; key: string }

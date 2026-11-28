@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore, update, go, back, replace, uid, useScreen, opsOf } from '../persistence-sync/store'
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Title, Pill, LogoBox, ImagePick, Empty, Seg, Search, toast, Confirm } from '../ui-components/ui'
+import { consultarCnpj, logoProvisoria, logoDeUrl } from '../companies-catalog/catalogSearch'
 import { norm, fmtCnpj, waLink, daysUntil } from '../ui-components/format'
 import { t } from '../auth-setup/i18n'
 import type { Client, Contact, Perfil } from '../../types'
@@ -51,10 +52,11 @@ export function ClientForm() {
       {hits && hits.map((h, i) => <button key={i} className="block w-full text-left border-t border-silver/20 py-2" onClick={() => { set({ nome: h.name, rede: h.name, endComercial: h.addr, lat: h.lat, lng: h.lng }); setHits(null) }}><div className="text-sm font-semibold">{h.name}</div><div className="text-xs text-silver-muted">{h.addr}</div></button>)}</Card>}
     <Card>
       <ImagePick label="Logomarca (upload / foto / galeria)" value={c.logo} onChange={v => set({ logo: v || undefined })} />
-      <div className="flex gap-2 mb-3"><input value={dom} onChange={e => setDom(e.target.value)} placeholder="site da rede (opcional) p/ buscar logo" /><Btn small kind="ghost" disabled={!dom} onClick={async () => { try { set({ logo: await logoOnline(dom) }); toast('Logo encontrada') } catch { toast('Sem logo online — usando monograma. Você pode enviar manualmente.', 'warn') } }}>Buscar</Btn></div>
+      <Field label="Link da logo ou site da rede (opcional)" hint="Cole o link direto da imagem (.png/.jpg) ou o site da rede."><div className="flex gap-2"><input value={dom} onChange={e => setDom(e.target.value)} inputMode="url" placeholder="https://..." /><Btn small kind="ghost" disabled={!dom} onClick={async () => { try { set({ logo: /\.(png|jpe?g|webp|svg|gif)(\?|$)/i.test(dom) ? await logoDeUrl(dom) : await logoOnline(dom) }); toast('Logo encontrada') } catch { toast('Sem logo online. Envie manualmente acima.', 'warn') } }}>Buscar</Btn></div></Field>
       <Field label="Nome da loja"><input value={c.nome} onChange={e => set({ nome: e.target.value })} /></Field>
       <Field label="Rede / Bandeira"><input value={c.rede} onChange={e => set({ rede: e.target.value })} /></Field>
-      <div className="grid grid-cols-2 gap-2"><Field label="CNPJ"><input className="mono" value={c.cnpj} onChange={e => set({ cnpj: fmtCnpj(e.target.value) })} inputMode="numeric" /></Field><Field label="Razão social"><input value={c.razao} onChange={e => set({ razao: e.target.value })} /></Field></div>
+      <Field label="CNPJ" hint="Digite o CNPJ e toque em Buscar: preenche razão social, endereço e tenta a logo."><div className="flex gap-2"><input className="mono" value={c.cnpj} onChange={e => set({ cnpj: fmtCnpj(e.target.value) })} inputMode="numeric" /><Btn small kind="silver" disabled={busy || c.cnpj.replace(/\D/g, '').length !== 14} onClick={async () => { setBusy(true); try { const r = await consultarCnpj(c.cnpj); setC(p => ({ ...p, razao: p.razao || r.razao, nome: p.nome || r.fantasia, rede: p.rede || r.fantasia, endComercial: p.endComercial || r.endereco })); toast('Dados preenchidos'); if (!c.logo) { const lg = await logoProvisoria(r.fantasia || r.razao); if (lg) setC(p => ({ ...p, logo: p.logo || lg })) } } catch (e) { toast('Não consegui consultar: ' + (e as Error).message, 'warn') } setBusy(false) }}>{busy ? '…' : 'Buscar'}</Btn></div></Field>
+      <Field label="Razão social"><input value={c.razao} onChange={e => set({ razao: e.target.value })} /></Field>
       <Field label="Endereço comercial (frente)"><input value={c.endComercial} onChange={e => set({ endComercial: e.target.value })} /></Field>
       <Field label="Endereço de entrega / docas (fundos / faturamento)"><input value={c.endDocas} onChange={e => set({ endDocas: e.target.value })} /></Field>
       <Field label="Perfil da loja"><Seg<Perfil> value={c.perfil} onChange={v => set({ perfil: v })} options={(['Vizinhança', 'Super', 'Hiper', 'Atacadista', 'Atacarejo'] as Perfil[]).map(v => ({ v, l: v }))} /></Field>

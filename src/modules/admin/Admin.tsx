@@ -3,7 +3,7 @@ import { useStore, update, go, replace, setAdmin, useAdminFlag, uid, nowIso, get
 import { Shell } from '../ui-components/Shell'
 import { Btn, Card, Field, Pill, Seg, toast, Empty, Sheet } from '../ui-components/ui'
 import { enterTestMode, hasMaster, createMaster, verifyMaster, adminAction, checkAlertsAlarm } from '../auth-setup/auth'
-import { discoverModels } from '../guardiao-ai/ai'
+import { discoverModels, PROVIDERS } from '../guardiao-ai/ai'
 import { WEBHOOK_EVENTS, fireWebhook } from './webhooks'
 import { cleanKey, cleanUrl, validSbUrl, SCHEMA_SQL, kvGet, pushRegistry, pullRegistry, restoreFromCloud, sbConfigured } from '../persistence-sync/remote'
 import { idbClear, idbSize } from '../persistence-sync/idb'
@@ -36,15 +36,18 @@ export function Admin() {
 function D1() {
   const s = useStore(); const a = s.admin; const [busy, setBusy] = useState('')
   const setSlot = (i: number, p: Partial<ApiSlot>) => update(x => { x.admin.apis = x.admin.apis.map((y, j) => j === i ? { ...y, ...p } : y) })
-  const slots = a.apis.filter(x => x.key && x.model)
+  const slots = a.apis.filter(x => x.key)
   return <Drawer n={1} t="Cofre Multi-API & Orquestrador" badge={<Pill>{slots.length} ativas</Pill>}>
-    <p className="text-xs text-silver-muted mb-2">Chaves ficam só neste aparelho (localStorage) e nunca vão ao Supabase. Rode a descoberta de modelos para listar o que sua chave permite.</p>
-    {a.apis.map((x, i) => <Card key={x.id} className="mb-2"><div className="grid grid-cols-2 gap-2"><input value={x.nome} onChange={e => setSlot(i, { nome: e.target.value })} /><select value={x.provider} onChange={e => setSlot(i, { provider: e.target.value as ApiSlot['provider'], models: [], model: '' })}><option value="gemini">Gemini</option><option value="openai">OpenAI / compatível</option><option value="anthropic">Anthropic</option></select></div>
+    <p className="text-xs text-silver-muted mb-2">Chaves ficam só neste aparelho (localStorage) e nunca vão ao Supabase. Sem escolher modelo, o app usa um padrão do provedor; use /models para listar os modelos da sua chave.</p>
+    {a.apis.map((x, i) => <Card key={x.id} className="mb-2"><div className="grid grid-cols-2 gap-2"><input value={x.nome} onChange={e => setSlot(i, { nome: e.target.value })} /><select value={x.provider} onChange={e => setSlot(i, { provider: e.target.value as ApiSlot['provider'], models: [], model: '' })}>{PROVIDERS.map(p => <option key={p.v} value={p.v}>{p.l}</option>)}</select></div>
       <input className="mt-2" type="password" placeholder="Chave API" value={x.key} onChange={e => setSlot(i, { key: e.target.value.trim() })} />
-      {x.provider !== 'gemini' && x.provider !== 'anthropic' && <input className="mt-2" placeholder="Base URL (opcional)" value={x.baseUrl} onChange={e => setSlot(i, { baseUrl: e.target.value.trim() })} />}
-      <div className="flex gap-2 mt-2"><select value={x.model} onChange={e => setSlot(i, { model: e.target.value })}><option value="">modelo…</option>{[...new Set([x.model, ...x.models].filter(Boolean))].map(m => <option key={m}>{m}</option>)}</select>
-        <Btn small kind="silver" disabled={busy === x.id || !x.key} onClick={async () => { setBusy(x.id); try { const m = await discoverModels(x); setSlot(i, { models: m, model: x.model || m[0] || '' }); toast(m.length + ' modelos') } catch (e) { toast('Falhou: ' + (e as Error).message, 'err') } setBusy('') }}>/models</Btn></div></Card>)}
-    <div className="grid grid-cols-1 gap-1">{([['ocr', 'Visual / OCR'], ['busca', 'Busca / Cadastro'], ['guardiao', 'Guardião']] as const).map(([k, l]) => <Field key={k} label={`Rota: ${l}`}><select value={a.routing[k]} onChange={e => update(x => { x.admin.routing = { ...x.admin.routing, [k]: e.target.value } })}><option value="">automático</option>{a.apis.filter(z => z.key && z.model).map(z => <option key={z.id} value={z.id}>{z.nome} · {z.model}</option>)}</select></Field>)}</div>
+      {x.provider !== 'gemini' && x.provider !== 'anthropic' && <input className="mt-2" placeholder={x.provider === 'custom' ? 'Base URL (obrigatória)' : 'Base URL (opcional)'} value={x.baseUrl} onChange={e => setSlot(i, { baseUrl: e.target.value.trim() })} />}
+      <div className="flex gap-2 mt-2"><select value={x.model} onChange={e => setSlot(i, { model: e.target.value })}><option value="">modelo padrão ({PROVIDERS.find(p => p.v === x.provider)?.model || 'informe'})</option>{[...new Set([x.model, ...x.models].filter(Boolean))].map(m => <option key={m}>{m}</option>)}</select>
+        <Btn small kind="silver" disabled={busy === x.id || !x.key} onClick={async () => { setBusy(x.id); try { const m = await discoverModels(x); setSlot(i, { models: m, model: x.model || m[0] || '' }); toast(m.length + ' modelos') } catch (e) { toast('Falhou: ' + (e as Error).message, 'err') } setBusy('') }}>/models</Btn></div>
+      <div className="flex gap-2 mt-2 items-center"><span className="text-xs text-silver-muted flex-1">Prioridade {i + 1}{x.key ? '' : ' · sem chave (ignorada)'}</span><Btn small kind="ghost" disabled={i === 0} onClick={() => update(z => { const l = [...z.admin.apis]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; z.admin.apis = l })}>↑</Btn><Btn small kind="ghost" disabled={i === a.apis.length - 1} onClick={() => update(z => { const l = [...z.admin.apis]; [l[i + 1], l[i]] = [l[i], l[i + 1]]; z.admin.apis = l })}>↓</Btn><Btn small kind="ghost" onClick={() => update(z => { z.admin.apis = z.admin.apis.filter((_, j) => j !== i) })}>Remover</Btn></div></Card>)}
+    <Btn small kind="silver" className="mb-2" onClick={() => update(z => { z.admin.apis = [...z.admin.apis, { id: 'slot' + uid(), nome: 'IA ' + (z.admin.apis.length + 1), provider: 'gemini', key: '', baseUrl: '', model: '', models: [] }] })}>+ Adicionar outra IA</Btn>
+    <p className="text-xs text-silver-muted mb-2">Cascata: o app tenta as IAs de cima para baixo e só mostra erro se todas falharem (com o motivo de cada uma). Slot sem chave é ignorado.</p>
+    <div className="grid grid-cols-1 gap-1">{([['ocr', 'Visual / OCR'], ['busca', 'Busca / Cadastro'], ['guardiao', 'Guardião']] as const).map(([k, l]) => <Field key={k} label={`Rota: ${l}`}><select value={a.routing[k]} onChange={e => update(x => { x.admin.routing = { ...x.admin.routing, [k]: e.target.value } })}><option value="">automático</option>{a.apis.filter(z => z.key).map(z => <option key={z.id} value={z.id}>{z.nome}</option>)}</select></Field>)}</div>
     <Field label="Falha de IA"><Seg value={a.fallback} onChange={v => update(x => { x.admin.fallback = v })} options={[{ v: 'cascade', l: 'Fallback em cascata' }, { v: 'manual', l: 'Só a rota escolhida' }]} /></Field>
     <Field label={`Timeout das buscas: ${a.timeout}s`}><input type="range" min={15} max={120} step={5} value={a.timeout} onChange={e => update(x => { x.admin.timeout = +e.target.value })} /></Field></Drawer>
 }
