@@ -13,7 +13,7 @@ export interface Acao { id: string; tipo: 'Encarte' | 'Sazonal' | 'Rebaixa' | 'P
 export interface Audit { id: string; at: string; photos: string[]; presentes: string[]; ausentes: string[]; falhas: string[]; score: number; modo: 'ia' | 'manual'; modelo?: string }
 export interface ModeloOp { id: string; at: string; photo?: string; cabem: number; total: number; pct: number }
 export interface Evento { id: string; at: string; tipo: string; txt: string }
-export interface Ops { lots: Lot[]; counts: Count[]; rupturas: Ruptura[]; trocas: Troca[]; acoes: Acao[]; audits: Audit[]; modelos: ModeloOp[]; eventos: Evento[] }
+export interface Ops { pedido?: Record<string, number>; lots: Lot[]; counts: Count[]; rupturas: Ruptura[]; trocas: Troca[]; acoes: Acao[]; audits: Audit[]; modelos: ModeloOp[]; eventos: Evento[] }
 export type DelStatus = 'rota' | 'total' | 'parcial' | 'nao'
 export interface RouteItem { id: string; nomeOrig: string; cnpj?: string; endereco?: string; lat?: number; lng?: number; clientId?: string; via?: string; status: DelStatus; items: { skuId: string; caixas: number }[]; nota?: string }
 export interface Profile { nome: string; matricula: string; cargo: string; equipe: string; gerente: string; supervisor: string; lojas: string }
